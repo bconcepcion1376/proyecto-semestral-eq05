@@ -3,21 +3,34 @@
 define('APP_ACCESO', true);
 
 require_once __DIR__ . '/includes/funciones.php';
-require_once __DIR__ . '/config/datos_demo.php';
+//require_once __DIR__ . '/config/datos_demo.php';
+require_once __DIR__ . '/clases/Conexion.php';
 
 // Citas es solo para usuarios con sesión (tabla de roles de los wireframes)
 $rol_usuario = $_SESSION['rol'] ?? 'invitado';
 if ($rol_usuario === 'invitado') {
     redirigir('login.php');
-}
+    }
+$pdo = Conexion::obtener();
 
-// Qué citas puede ver cada rol: el médico, su agenda; el paciente, sus citas; recepción y admin, todas
-$citas_visibles = [];
-foreach ($citas as $codigo => $cita) {
-    if ($rol_usuario === 'medico' && $cita['medico'] !== ($_SESSION['medico'] ?? '')) continue;
-    if ($rol_usuario === 'paciente' && $cita['expediente'] !== ($_SESSION['expediente'] ?? '')) continue;
-    $citas_visibles[$codigo] = $cita;
-}
+// ---------- Catálogos para los filtros (se leen de la base) ----------
+$medicos = [];
+$sql = "SELECT m.id_medico, CONCAT(m.titulo, ' ', u.nombre, ' ', u.apellido) AS nombre
+            FROM medico m JOIN usuario u ON u.id_usuario = m.id_usuario
+            ORDER BY u.apellido";
+    foreach ($pdo->query($sql) as $fila) {
+        $medicos[$fila['id_medico']] = ['nombre' => $fila['nombre']];
+    }
+
+    $especialidades = [];
+    foreach ($pdo->query('SELECT id_especialidad, nombre FROM especialidad WHERE activa = 1 ORDER BY nombre') as $fila) {
+        $especialidades[$fila['id_especialidad']] = $fila['nombre'];
+    }
+
+    $estados = [];
+    foreach ($pdo->query('SELECT clave, descripcion, activa FROM estado_cita ORDER BY id_estado') as $fila) {
+        $estados[$fila['clave']] = ['texto' => $fila['descripcion'], 'activa' => (int) $fila['activa']];
+    }
 
 // Título de la página según el rol
 if ($rol_usuario === 'medico') {
@@ -67,47 +80,96 @@ if ($filtro_fecha !== '') {
     $texto_fecha = 'de todas las fechas';
 }
 
-// Primero se filtran las citas; la tabla solo pinta las que quedan
-$citas_filtradas = [];
-foreach ($citas_visibles as $codigo => $cita) {
-    $paciente = $pacientes[$cita['expediente']];
+// ---------- Consulta de citas con JOIN, filtros y paginación ----------
+// Tablas unidas: se escriben una vez y se usan en las 3 consultas
+$desde = 'FROM citas c
+          JOIN paciente p     ON p.id_paciente = c.id_paciente
+          JOIN medico m       ON m.id_medico = c.id_medico
+          JOIN usuario u      ON u.id_usuario = m.id_usuario
+          JOIN especialidad e ON e.id_especialidad = c.id_especialidad
+          JOIN estado_cita ec ON ec.id_estado = c.id_estado';
 
-    if ($filtro_medico !== '' && $cita['medico'] !== $filtro_medico) continue;
-    if ($filtro_especialidad !== '' && $cita['especialidad'] !== $filtro_especialidad) continue;
-    if ($filtro_estado !== '' && $cita['estado'] !== $filtro_estado) continue;
-    if ($filtro_fecha !== '' && $cita['fecha'] !== $filtro_fecha) continue;
-    if ($filtro_q !== ''
-        && mb_stripos($paciente['nombre'], $filtro_q) === false
-        && mb_stripos($paciente['documento'], $filtro_q) === false
-        && mb_stripos($codigo, $filtro_q) === false) continue;
+$condiciones = [];   // partes del WHERE, con ?
+$parametros  = [];   // valores de cada ?, en el mismo orden
 
-    $citas_filtradas[$codigo] = $cita;
+// Qué citas ve cada rol: se decide en el servidor con el id de la sesión
+if ($rol_usuario === 'medico') {
+    $condiciones[] = 'm.id_usuario = ?';
+    $parametros[]  = $_SESSION['id_usuario'];
+} elseif ($rol_usuario === 'paciente') {
+    $condiciones[] = 'p.id_usuario = ?';
+    $parametros[]  = $_SESSION['id_usuario'];
 }
 
+// Resumen por estado (solo con el filtro del rol): GROUP BY
+$where_rol = $condiciones ? 'WHERE ' . implode(' AND ', $condiciones) : '';
+$consulta = $pdo->prepare("SELECT ec.clave, COUNT(*) AS total $desde $where_rol GROUP BY ec.clave");
+$consulta->execute($parametros);
+$conteo_estados = $consulta->fetchAll(PDO::FETCH_KEY_PAIR);
+$total_visibles = array_sum($conteo_estados);
+
+// Filtros: cada uno agrega su condición con ? y su valor
+if ($filtro_medico !== '') {
+    $condiciones[] = 'c.id_medico = ?';
+    $parametros[]  = $filtro_medico;
+}
+if ($filtro_especialidad !== '') {
+    $condiciones[] = 'c.id_especialidad = ?';
+    $parametros[]  = $filtro_especialidad;
+}
+if ($filtro_estado !== '') {
+    $condiciones[] = 'ec.clave = ?';
+    $parametros[]  = $filtro_estado;
+}
+if ($filtro_fecha !== '') {
+    $condiciones[] = 'c.fecha = ?';
+    $parametros[]  = $filtro_fecha;
+}
+if ($filtro_q !== '') {
+    $condiciones[] = "(CONCAT(p.nombre, ' ', p.apellido) LIKE ? OR p.documento LIKE ? OR p.numero_expediente LIKE ?)";
+    $like = '%' . $filtro_q . '%';
+    array_push($parametros, $like, $like, $like);
+}
+$where = $condiciones ? 'WHERE ' . implode(' AND ', $condiciones) : '';
+
+// ORDER BY con lista blanca: el texto de la URL nunca entra directo al SQL
+$ordenes_permitidos = [
+    'fecha'    => 'c.fecha, c.hora',
+    'paciente' => 'p.apellido, p.nombre',
+    'medico'   => 'u.apellido, c.fecha, c.hora',
+];
+$orden = $_GET['orden'] ?? 'fecha';
+if (!isset($ordenes_permitidos[$orden])) {
+    $orden = 'fecha';
+}
+
+// Total con filtros (para la paginación)
+$consulta = $pdo->prepare("SELECT COUNT(*) $desde $where");
+$consulta->execute($parametros);
+$total_filtradas = (int) $consulta->fetchColumn();
 
 // ---------- Paginación: 5 citas por página ----------
 $por_pagina = 5;
-$total_filtradas = count($citas_filtradas);
-// Total de páginas redondeado hacia arriba (17 citas → 4 páginas); como mínimo 1
 $total_paginas = max(1, (int) ceil($total_filtradas / $por_pagina));
-
-// Número de página por la URL: se convierte a entero y se mantiene entre 1 y la última
 $pagina = (int) ($_GET['pagina'] ?? 1);
 $pagina = max(1, min($pagina, $total_paginas));
-
-// Solo las citas de esta página (la página 2 empieza en la posición 5)
 $inicio = ($pagina - 1) * $por_pagina;
-$citas_pagina = array_slice($citas_filtradas, $inicio, $por_pagina);
 
-// Filtros actuales (sin los vacíos) para que los enlaces de página no los pierdan
+// Citas de esta página: LIMIT y OFFSET son enteros calculados aquí, no texto del usuario
+$sql = "SELECT c.id_cita, c.fecha, c.hora, p.nombre, p.apellido, p.documento,
+               CONCAT(m.titulo, ' ', u.nombre, ' ', u.apellido) AS medico,
+               e.nombre AS especialidad, ec.clave AS estado, ec.descripcion AS estado_texto, ec.activa
+        $desde $where
+        ORDER BY {$ordenes_permitidos[$orden]}
+        LIMIT " . (int) $por_pagina . " OFFSET " . (int) $inicio;
+$consulta = $pdo->prepare($sql);
+$consulta->execute($parametros);
+$citas_pagina = $consulta->fetchAll(PDO::FETCH_ASSOC);
+
+// Filtros actuales para que los enlaces de página no los pierdan
 $filtros_url = array_filter(['q' => $filtro_q, 'fecha' => $filtro_fecha, 'medico' => $filtro_medico,
-                             'especialidad' => $filtro_especialidad, 'estado' => $filtro_estado]);
-
-// Cuántas citas hay de cada estado (para el resumen de arriba)
-$conteo_estados = [];
-foreach ($citas_visibles as $cita) {
-    $conteo_estados[$cita['estado']] = ($conteo_estados[$cita['estado']] ?? 0) + 1;
-}
+                             'especialidad' => $filtro_especialidad, 'estado' => $filtro_estado,
+                             'orden' => $orden === 'fecha' ? '' : $orden]);
 
 $titulo = $titulo_lista;
 $descripcion = 'Agenda del día con búsqueda y filtros por fecha, médico, especialidad y estado de cada cita.';
@@ -153,7 +215,7 @@ require_once __DIR__ . '/includes/encabezado.php';
           <select id="eq05-filtro-medico" name="medico">
              <option value="">Todos</option>
              <?php foreach ($medicos as $clave => $medico): ?>
-             <option value="<?php echo limpiar($clave); ?>" <?php echo $clave === $filtro_medico ? 'selected' : ''; ?>><?php echo limpiar($medico['nombre']); ?></option>
+             <option value="<?php echo limpiar($clave); ?>" <?php echo (string) $clave === $filtro_medico ? 'selected' : ''; ?>><?php echo limpiar($medico['nombre']); ?></option>
              <?php endforeach; ?>
           </select>
           
@@ -166,7 +228,7 @@ require_once __DIR__ . '/includes/encabezado.php';
           <select id="eq05-filtro-especialidad" name="especialidad">
              <option value="">Todas</option>
              <?php foreach ($especialidades as $clave => $nombre): ?>
-             <option value="<?php echo limpiar($clave); ?>" <?php echo $clave === $filtro_especialidad ? 'selected' : ''; ?>><?php echo limpiar($nombre); ?></option>
+             <option value="<?php echo limpiar($clave); ?>" <?php echo (string) $clave === $filtro_especialidad ? 'selected' : ''; ?>><?php echo limpiar($nombre); ?></option>
              <?php endforeach; ?>
           </select>
         </div>
@@ -190,7 +252,7 @@ require_once __DIR__ . '/includes/encabezado.php';
     </form>
     
     <ul class="eq05-resumen-estados" aria-label="Resumen por estado">
-        <li><a href="principal_listado.php" <?php echo $filtro_estado === '' ? 'aria-current="true"' : ''; ?>>Todas <span class="eq05-numero"><?php echo count($citas_visibles); ?></span></a></li>
+        <li><a href="principal_listado.php" <?php echo $filtro_estado === '' ? 'aria-current="true"' : ''; ?>>Todas <span class="eq05-numero"><?php echo $total_visibles; ?></span></a></li>
         <?php foreach ($estados as $clave => $estado): ?>
         <li><a href="principal_listado.php?estado=<?php echo urlencode($clave); ?>" <?php echo $filtro_estado === $clave ? 'aria-current="true"' : ''; ?>><?php echo limpiar($estado['texto']); ?> <span class="eq05-numero"><?php echo $conteo_estados[$clave] ?? 0; ?></span></a></li>
         <?php endforeach; ?>
@@ -198,7 +260,7 @@ require_once __DIR__ . '/includes/encabezado.php';
 
     <div class="eq05-tabla-envoltura">
       <table class="eq05-tabla eq05-tabla--apilada">
-        <caption>Citas <?php echo limpiar($texto_fecha); ?> (<?php echo count($citas_filtradas); ?> de <?php echo count($citas_visibles); ?>)</caption>
+        <caption>Citas <?php echo limpiar($texto_fecha); ?> (<?php echo $total_filtradas; ?> de <?php echo $total_visibles; ?>)</caption>
         <thead>
           <tr>
             <th scope="col">Hora</th>
@@ -212,25 +274,18 @@ require_once __DIR__ . '/includes/encabezado.php';
           </tr>
         </thead>
         <tbody>
-          <?php foreach ($citas_pagina as $codigo => $cita): ?>
-          <?php
-              $paciente = $pacientes[$cita['expediente']];
-              $medico = $medicos[$cita['medico']];
-          ?>
-         
+          <?php foreach ($citas_pagina as $cita): ?>
+          <?php $codigo = 'CIT-' . str_pad($cita['id_cita'], 4, '0', STR_PAD_LEFT); ?>
           <tr>
-             <td data-etiqueta="Hora"><time datetime="<?php echo limpiar($cita['fecha'] . 'T' . $cita['hora']); ?>"><?php echo limpiar($cita['hora']); ?></time></td>
+             <td data-etiqueta="Hora"><time datetime="<?php echo limpiar($cita['fecha'] . 'T' . $cita['hora']); ?>"><?php echo limpiar(substr($cita['hora'], 0, 5)); ?></time></td>
              <th scope="row" data-etiqueta="N.º"><?php echo limpiar($codigo); ?></th>
-             <td data-etiqueta="Paciente"><?php echo limpiar($paciente['nombre']); ?></td>
-             <td data-etiqueta="Documento"><?php echo limpiar($paciente['documento']); ?></td>
-             <td data-etiqueta="Médico"><?php echo limpiar($medico['nombre']); ?></td>
-             <td data-etiqueta="Especialidad"><?php echo limpiar($especialidades[$cita['especialidad']]);?></td>
-             <td data-etiqueta="Estado"><span class="eq05-estado eq05-estado--<?php echo limpiar($cita['estado']); ?>"><?php echo limpiar($estados[$cita['estado']]['texto']); ?></span></td>
+             <td data-etiqueta="Paciente"><?php echo limpiar($cita['nombre'] . ' ' . $cita['apellido']); ?></td>
+             <td data-etiqueta="Documento"><?php echo limpiar($cita['documento']); ?></td>
+             <td data-etiqueta="Médico"><?php echo limpiar($cita['medico']); ?></td>
+             <td data-etiqueta="Especialidad"><?php echo limpiar($cita['especialidad']); ?></td>
+             <td data-etiqueta="Estado"><span class="eq05-estado eq05-estado--<?php echo limpiar($cita['estado']); ?>"><?php echo limpiar($cita['estado_texto']); ?></span></td>
              <td data-etiqueta="Acciones">
-               <?php if ($estados[$cita['estado']]['activa'] && $cita['estado'] !== 'sala'): ?>
-                  <a class="eq05-boton eq05-boton--pequeno" href="principal_detalle.php?codigo=<?php echo urlencode($codigo); ?>">Marcar llegada</a>
-                   <?php endif; ?>
-                  <a href="principal_detalle.php?codigo=<?php echo urlencode($codigo); ?>">Ver<span class="eq05-sr"> la cita <?php echo limpiar($codigo); ?></span></a>
+                  <a href="principal_detalle.php?id=<?php echo (int) $cita['id_cita']; ?>">Ver<span class="eq05-sr"> la cita <?php echo limpiar($codigo); ?></span></a>
              </td>
           </tr>
           <?php endforeach; ?>
@@ -242,7 +297,7 @@ require_once __DIR__ . '/includes/encabezado.php';
         <?php if ($total_filtradas > 0): ?>
         Mostrando <?php echo $inicio + 1; ?>–<?php echo $inicio + count($citas_pagina); ?> de <?php echo $total_filtradas; ?> citas · Página <?php echo $pagina; ?> de <?php echo $total_paginas; ?>
         <?php else: ?>
-        Mostrando 0 de <?php echo count($citas_visibles); ?> citas.
+        Mostrando 0 de <?php echo $total_visibles; ?> citas.
         <?php endif; ?>
       </p>
       <?php if ($total_paginas > 1): ?>
@@ -259,7 +314,7 @@ require_once __DIR__ . '/includes/encabezado.php';
       </ul>
       <?php endif; ?>
     </nav>
-    <?php if (count($citas_filtradas) === 0): ?>
+    <?php if ($total_filtradas === 0): ?>
        <p>No hay citas que coincidan con los filtros. <a href="principal_listado.php">Ver todas</a></p>
     <?php endif; ?>
   </main>
