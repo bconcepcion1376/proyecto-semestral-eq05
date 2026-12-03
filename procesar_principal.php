@@ -1,7 +1,7 @@
 <?php
 define('APP_ACCESO', true);
 require_once 'includes/funciones.php';
-require_once 'config/datos_demo.php';
+require_once 'includes/datos_bd.php';
 exigir_rol(['paciente', 'recepcion']);
 require_once 'clases/Validador.php';
 require_once 'clases/Cita.php';
@@ -31,15 +31,15 @@ $validador->regla('numero_expediente', $expediente === '' || isset($pacientes[$e
                   'No hay ningún paciente con ese número de expediente.');
 
 $validador->requerido('especialidad', $especialidad, 'Especialidad');
-$validador->enLista('especialidad', $especialidad, 'Especialidad', array_keys($especialidades));
+$validador->enLista('especialidad', $especialidad, 'Especialidad', array_map('strval', array_keys($especialidades)));
 
 $validador->requerido('servicio', $servicio, 'Servicio');
-$validador->enLista('servicio', $servicio, 'Servicio', array_keys($servicios));
+$validador->enLista('servicio', $servicio, 'Servicio', array_map('strval', array_keys($servicios)));
 
 // "Cualquier médico" sirve para buscar horas, pero para confirmar hay que elegir uno
 $validador->requerido('medico', $medico, 'Médico');
 $validador->regla('medico', $medico !== 'cualquiera', 'Elija un médico para confirmar la cita.');
-$validador->enLista('medico', $medico, 'Médico', array_keys($medicos));
+$validador->enLista('medico', $medico, 'Médico', array_map('strval', array_keys($medicos)));
 
 $validador->requerido('fecha', $fecha, 'Fecha');
 $validador->fecha('fecha', $fecha, 'Fecha', '2026-11-01', '2027-04-02');
@@ -122,17 +122,27 @@ if ($validador->hayErrores()) {
     ]));
 }
 
-// ---------- Cita válida: se crea el objeto Cita ----------
-$ultimo = max(array_keys($citas));                            // 'CIT-0217'
-$codigo = sprintf('CIT-%04d', (int) substr($ultimo, 4) + 1);  // 'CIT-0218'
+// ---------- Cita válida: se guarda en la base (consulta preparada) ----------
+$motivo_bd = $motivo !== '' ? $motivo : null;   // sin motivo = NULL en la base
+$sql = "INSERT INTO citas (id_paciente, id_medico, id_especialidad, id_servicio, id_estado, fecha, hora, motivo)
+        VALUES (?, ?, ?, ?, (SELECT id_estado FROM estado_cita WHERE clave = 'pendiente'), ?, ?, ?)";
+$insercion = $pdo->prepare($sql);
+$insercion->execute([$pacientes[$expediente]['id'], $medico, $especialidad, $servicio, $fecha, $hora, $motivo_bd]);
+$id_nueva = (int) $pdo->lastInsertId();
 
+// Auditoría del insert
+$aud = $pdo->prepare('INSERT INTO auditoria (id_usuario, rol, accion, tabla_afectada, id_registro, ruta)
+                      VALUES (?, ?, ?, ?, ?, ?)');
+$aud->execute([$_SESSION['id_usuario'], $_SESSION['rol'], 'insert', 'citas', $id_nueva, 'procesar_principal.php']);
+
+// El código CIT-000N sale del id nuevo
+$codigo = 'CIT-' . str_pad($id_nueva, 4, '0', STR_PAD_LEFT);
 $cita = new Cita($codigo, $expediente, $medico, $fecha, $hora);
-$cita->setServicio($servicio);
 $cita->setMotivo($motivo);
 
 // Textos para la confirmación, leídos desde el objeto
 $paciente         = $pacientes[$cita->getExpediente()];
-$servicio_elegido = $servicios[$cita->getServicio()];
+$servicio_elegido = $servicios[$servicio];
 $marca            = strtotime($cita->getFecha() . ' ' . $cita->getHora());
 $texto_hora       = date('g:i', $marca) . (date('a', $marca) === 'am' ? ' a. m.' : ' p. m.');
 
@@ -144,7 +154,7 @@ require_once 'includes/encabezado.php';
 
   <main id="eq05-principal" class="eq05-contenedor">
     <h1>Cita reservada · <?php echo limpiar($cita->getCodigo()); ?></h1>
-    <p class="eq05-subtitulo">Estos son los datos recibidos y validados. Todavía no hay base de datos: la cita se guardará en el Hito 3.</p>
+    <p class="eq05-subtitulo">La cita quedó guardada en la base de datos con estado pendiente.</p>
 
     <section class="eq05-tarjeta" aria-labelledby="eq05-titulo-cita">
       <h2 id="eq05-titulo-cita">Datos de la cita</h2>

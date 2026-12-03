@@ -4,7 +4,7 @@ define('APP_ACCESO', true);
 
 require_once __DIR__ . '/includes/funciones.php';
 
-require_once __DIR__ . '/config/datos_demo.php';
+require_once __DIR__ . '/includes/datos_bd.php';
 exigir_rol(['paciente', 'recepcion']);
 
 // Si procesar_principal.php encontró errores, dejó en la sesión los mensajes,
@@ -15,25 +15,25 @@ unset($_SESSION['errores_cita'], $_SESSION['datos_cita']);
 
 // Valores del formulario: llegan por GET al pulsar "Ver horas libres".
 // Si no llegan, se usan los de la maqueta; si no son válidos, se ignoran.
-$valor_especialidad = $_GET['especialidad'] ?? 'pediatria';
+$valor_especialidad = $_GET['especialidad'] ?? '5';
 if (!isset($especialidades[$valor_especialidad])) {
     $valor_especialidad = '';
 }
 
-$valor_servicio = $_GET['servicio'] ?? 'primera-vez';
+$valor_servicio = $_GET['servicio'] ?? '1';
 if (!isset($servicios[$valor_servicio])) {
     $valor_servicio = '';
 }
 
-$valor_medico = $_GET['medico'] ?? 'valdelomar';
+$valor_medico = $_GET['medico'] ?? '1';
 if ($valor_medico !== 'cualquiera' && !isset($medicos[$valor_medico])) {
-    $valor_medico = 'valdelomar';
+    $valor_medico = '1';
 }
 
-$valor_fecha = $_GET['fecha'] ?? '2026-11-12';
+$valor_fecha = $_GET['fecha'] ?? '2026-12-09';
 if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $valor_fecha)
     || $valor_fecha < '2026-11-01' || $valor_fecha > '2027-04-02') {
-    $valor_fecha = '2026-11-12';
+    $valor_fecha = '2026-12-09';
 }
 
 $valor_hora = $_GET['hora'] ?? '10:00';
@@ -208,7 +208,7 @@ require_once __DIR__ . '/includes/encabezado.php';
               <select id="eq05-cita-especialidad" name="especialidad" required>
                 <option value="">Seleccione…</option>
                 <?php foreach ($especialidades as $clave => $nombre): ?>
-                <option value="<?php echo limpiar($clave); ?>" <?php echo $clave === $valor_especialidad ? 'selected' : ''; ?>><?php echo limpiar($nombre); ?></option>
+                <option value="<?php echo limpiar($clave); ?>" <?php echo (string) $clave === $valor_especialidad ? 'selected' : ''; ?>><?php echo limpiar($nombre); ?></option>
                 <?php endforeach; ?>
               </select>
             </div>
@@ -217,7 +217,7 @@ require_once __DIR__ . '/includes/encabezado.php';
               <select id="eq05-cita-servicio" name="servicio" required>
                 <option value="">Seleccione…</option>
                 <?php foreach ($servicios as $clave => $servicio): ?>
-                <option value="<?php echo limpiar($clave); ?>" <?php echo $clave === $valor_servicio ? 'selected' : ''; ?>><?php echo limpiar($servicio['nombre']); ?> · <?php echo $servicio['minutos']; ?> min</option>
+                <option value="<?php echo limpiar($clave); ?>" <?php echo (string) $clave === $valor_servicio ? 'selected' : ''; ?>><?php echo limpiar($servicio['nombre']); ?> · <?php echo $servicio['minutos']; ?> min</option>
                 <?php endforeach; ?>
               </select>
             </div>
@@ -228,7 +228,7 @@ require_once __DIR__ . '/includes/encabezado.php';
           <legend>2 · Médico</legend>
           <div class="eq05-tarjetas-radio">
             <?php foreach ($medicos as $clave => $medico): ?>
-            <label class="eq05-tarjeta-radio"><input type="radio" name="medico" value="<?php echo limpiar($clave); ?>" <?php echo $clave === $valor_medico ? 'checked' : ''; ?>><span><strong><?php echo limpiar($medico['nombre']); ?></strong><br><small class="eq05-texto-secundario"><?php echo limpiar($especialidades[$medico['especialidad']]); ?></small></span></label>
+            <label class="eq05-tarjeta-radio"><input type="radio" name="medico" value="<?php echo limpiar($clave); ?>" <?php echo (string) $clave === $valor_medico ? 'checked' : ''; ?>><span><strong><?php echo limpiar($medico['nombre']); ?></strong><br><small class="eq05-texto-secundario"><?php echo limpiar($especialidades[$medico['especialidad']]); ?></small></span></label>
             <?php endforeach; ?>
             <label class="eq05-tarjeta-radio"><input type="radio" name="medico" value="cualquiera" <?php echo $valor_medico === 'cualquiera' ? 'checked' : ''; ?>><span><strong>Cualquier médico</strong><br><small class="eq05-texto-secundario">El primer espacio libre</small></span></label>
           </div>
