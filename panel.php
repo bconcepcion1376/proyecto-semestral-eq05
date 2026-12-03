@@ -8,8 +8,11 @@ $titulo = 'Panel Administrativo';
 $descripcion = 'Panel de administración y gestión de MediAgenda';
 $pagina_activa = 'administracion';
 
+// Datos desde MySQL (antes de escribir HTML, por si la conexión falla)
+require_once 'includes/datos_bd.php'; // $citas, $pacientes, $medicos, $estados
+krsort($citas); // las más recientes primero (código CIT mayor)
+
 require_once 'includes/encabezado.php';
-require_once 'config/datos_demo.php'; // Necesario para acceder a $citas, $pacientes, etc.
 ?>
 
 <main class="eq05-contenedor">
@@ -41,7 +44,7 @@ require_once 'config/datos_demo.php'; // Necesario para acceder a $citas, $pacie
             } 
             ?>
         </ul>
-        <p><small>Mostrando 5 de <?php echo count($citas); ?> citas registradas.</small></p>
+        <p><small>Mostrando <?php echo min(5, count($citas)); ?> de <?php echo count($citas); ?> citas registradas.</small></p>
     </div>
 </main>
 

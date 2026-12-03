@@ -4,7 +4,7 @@ define('APP_ACCESO', true);
 
 require_once __DIR__ . '/includes/funciones.php';
 
-require_once __DIR__ . '/config/datos_demo.php';
+require_once __DIR__ . '/includes/datos_bd.php';
 // Cuántos médicos tiene cada especialidad (para las tarjetas)
 $medicos_por_especialidad = [];
 foreach ($medicos as $medico) {
