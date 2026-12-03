@@ -1,13 +1,18 @@
 <?php
 define('APP_ACCESO', true);
 require_once 'includes/funciones.php';
-require_once 'config/datos_demo.php';
+require_once 'includes/datos_bd.php';
 require_once 'clases/Validador.php';
 require_once 'clases/Usuario.php';
 
 // Este script solo acepta el envío del formulario (POST)
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     redirigir('registro.php');
+}
+
+// Token CSRF: confirma que el formulario salió de nuestra página
+if (!verificar_token_csrf($_POST['token_csrf'] ?? '')) {
+    redirigir('error.php?codigo=403');
 }
 
 // Lectura de los datos (se escapan al mostrarlos, no aquí).
@@ -66,7 +71,10 @@ $validador->enLista('sexo', $sexo, 'Sexo', ['F', 'M', 'N']);
 $validador->requerido('correo', $correo, 'Correo electrónico');
 $validador->correo('correo', $correo, 'Correo electrónico');
 $validador->longitud('correo', $correo, 'Correo electrónico', 6, 120);
-$validador->regla('correo', !isset($usuarios[$correo]), 'Ya existe una cuenta con ese correo.');
+// El correo no debe existir en la tabla usuario (consulta preparada)
+$consulta = $pdo->prepare('SELECT COUNT(*) FROM usuario WHERE correo = ?');
+$consulta->execute([$correo]);
+$validador->regla('correo', (int) $consulta->fetchColumn() === 0, 'Ya existe una cuenta con ese correo.');
 
 // Celulares de Panamá: +507 6123-4567 (el espacio y el guion son opcionales)
 $patron_celular = '/^\+507 ?6\d{3}-?\d{4}$/';
@@ -102,10 +110,36 @@ if ($validador->hayErrores()) {
     redirigir('registro.php');
 }
 
-// ---------- Registro válido: se crea el objeto Usuario ----------
-// Empieza sin hash; setClave() guarda SOLO el hash de la contraseña
-$usuario = new Usuario($correo, "$nombre $apellido", 'paciente', '');
-$usuario->setClave($clave);
+// ---------- Registro válido: se guarda en la base ----------
+// Usuario y paciente se guardan juntos: si uno falla, no queda ninguno (transacción)
+$clave_hash = password_hash($clave, PASSWORD_DEFAULT);
+try {
+    $pdo->beginTransaction();
+
+    $sql = "INSERT INTO usuario (correo, clave_hash, id_rol, nombre, apellido)
+            VALUES (?, ?, (SELECT id_rol FROM rol WHERE descripcion = 'paciente'), ?, ?)";
+    $pdo->prepare($sql)->execute([$correo, $clave_hash, $nombre, $apellido]);
+    $id_usuario_nuevo = (int) $pdo->lastInsertId();
+
+    $sql = 'INSERT INTO paciente (id_usuario, numero_expediente, nombre, apellido, tipo_documento, documento,
+                                  fecha_nacimiento, sexo, telefono, telefono_emergencia)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
+    $pdo->prepare($sql)->execute([$id_usuario_nuevo, $expediente, $nombre, $apellido, $tipo_doc, $documento,
+                                  $nacimiento, $sexo, $telefono, $emergencia]);
+
+    $aud = $pdo->prepare('INSERT INTO auditoria (id_usuario, rol, accion, tabla_afectada, id_registro, ruta)
+                          VALUES (?, ?, ?, ?, ?, ?)');
+    $aud->execute([$id_usuario_nuevo, 'paciente', 'insert', 'usuario', $id_usuario_nuevo, 'procesar_registro.php']);
+
+    $pdo->commit();
+} catch (PDOException $e) {
+    $pdo->rollBack();
+    error_log($e->getMessage());
+    redirigir('error.php?codigo=500');
+}
+
+// Objeto Usuario para la confirmación
+$usuario = new Usuario($correo, "$nombre $apellido", 'paciente', $clave_hash);
 
 $titulo = 'Cuenta creada';
 $descripcion = 'Confirmación del registro de paciente en MediAgenda.';
@@ -122,7 +156,7 @@ require_once 'includes/encabezado.php';
         <dt>Expediente</dt><dd><?php echo limpiar($expediente); ?></dd>
         <dt>Rol</dt><dd>Paciente</dd>
       </dl>
-      <p class="eq05-texto-secundario"><small>La contraseña se guardó cifrada con <code>password_hash</code> y no se muestra. Todavía no hay base de datos: la cuenta se guardará en el Hito 3.</small></p>
+      <p class="eq05-texto-secundario"><small>La contraseña se guardó cifrada con <code>password_hash</code> y no se muestra.</small></p>
       <div class="eq05-acciones">
         <a class="eq05-boton eq05-boton--primario" href="login.php">Iniciar sesión</a>
       </div>

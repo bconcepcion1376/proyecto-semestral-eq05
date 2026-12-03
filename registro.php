@@ -33,6 +33,7 @@ require_once __DIR__ . '/includes/encabezado.php';
       <?php endif; ?>
 
       <form class="eq05-form" id="eq05-form-registro" action="procesar_registro.php" method="post">
+        <input type="hidden" name="token_csrf" value="<?php echo limpiar(generar_token_csrf()); ?>">
         <div class="eq05-dos-columnas eq05-dos-columnas--iguales">
           <div>
             <fieldset>
