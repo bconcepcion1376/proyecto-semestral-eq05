@@ -186,6 +186,7 @@ require_once __DIR__ . '/includes/encabezado.php';
       <div class="eq05-acciones">
         <?php if ($rol_usuario === 'recepcion' || $rol_usuario === 'admin'): ?>
         <a class="eq05-boton" href="secundaria_formulario.php#eq05-ausencia">Registrar ausencia de médico</a>
+        <a class="eq05-boton" href="reporte_cancelaciones.php">Reporte de cancelaciones</a>
         <?php endif; ?>
         <?php if ($rol_usuario === 'recepcion' || $rol_usuario === 'paciente'): ?>
         <a class="eq05-boton eq05-boton--primario" href="principal_formulario.php">+ Nueva cita</a>
@@ -285,6 +286,18 @@ require_once __DIR__ . '/includes/encabezado.php';
              <td data-etiqueta="Especialidad"><?php echo limpiar($cita['especialidad']); ?></td>
              <td data-etiqueta="Estado"><span class="eq05-estado eq05-estado--<?php echo limpiar($cita['estado']); ?>"><?php echo limpiar($cita['estado_texto']); ?></span></td>
              <td data-etiqueta="Acciones">
+                  <?php if (($rol_usuario === 'recepcion' || $rol_usuario === 'admin') && $cita['activa']): ?>
+                  <form action="procesar_cancelar.php" method="post" onsubmit="return confirm('¿Cancelar la cita <?php echo limpiar($codigo); ?>?');">
+                    <input type="hidden" name="token_csrf" value="<?php echo limpiar(generar_token_csrf()); ?>">
+                    <input type="hidden" name="id_cita" value="<?php echo (int) $cita['id_cita']; ?>">
+                    <select name="motivo" aria-label="Motivo de cancelación" required>
+                      <option value="paciente">Paciente</option>
+                      <option value="medico">Médico</option>
+                      <option value="clinica">Clínica</option>
+                    </select>
+                    <button class="eq05-boton eq05-boton--pequeno" type="submit">Cancelar</button>
+                  </form>
+                  <?php endif; ?>
                   <a href="principal_detalle.php?id=<?php echo (int) $cita['id_cita']; ?>">Ver<span class="eq05-sr"> la cita <?php echo limpiar($codigo); ?></span></a>
              </td>
           </tr>
