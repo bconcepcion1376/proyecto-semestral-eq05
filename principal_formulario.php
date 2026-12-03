@@ -308,7 +308,8 @@ require_once __DIR__ . '/includes/encabezado.php';
           <dt>Hora</dt><dd><?php if ($hora_valida): ?><time datetime="<?php echo limpiar($valor_hora); ?>"><?php echo limpiar($resumen_hora); ?></time><?php else: ?>—<?php endif; ?></dd>
           <dt>Lugar</dt><dd><?php echo limpiar($resumen_lugar); ?></dd>
         </dl>
-        <button class="eq05-boton eq05-boton--primario eq05-boton--bloque" type="submit">Confirmar cita</button>
+        <?php // El token CSRF va en el botón: solo se envía al confirmar (POST), no con "Ver horas libres" (GET) ?>
+        <button class="eq05-boton eq05-boton--primario eq05-boton--bloque" type="submit" name="token_csrf" value="<?php echo limpiar(generar_token_csrf()); ?>">Confirmar cita</button>
         <p><a href="principal_listado.php">Cancelar</a></p>
         <p class="eq05-texto-secundario"><small>Puede reprogramar o cancelar con al menos 24 horas de anticipación.</small></p>
       </aside>

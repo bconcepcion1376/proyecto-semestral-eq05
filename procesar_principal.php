@@ -11,6 +11,11 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     redirigir('principal_formulario.php');
 }
 
+// Token CSRF: confirma que el formulario salió de nuestra página
+if (!verificar_token_csrf($_POST['token_csrf'] ?? '')) {
+    redirigir('error.php?codigo=403');
+}
+
 // Lectura de los datos (se escapan al mostrarlos, no aquí)
 $expediente   = trim($_POST['numero_expediente'] ?? '');
 $especialidad = trim($_POST['especialidad'] ?? '');
