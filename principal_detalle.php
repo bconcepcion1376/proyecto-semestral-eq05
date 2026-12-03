@@ -3,30 +3,52 @@
 define('APP_ACCESO', true);
 
 require_once __DIR__ . '/includes/funciones.php';
-require_once __DIR__ . '/config/datos_demo.php';
+require_once __DIR__ . '/clases/Conexion.php';
 exigir_rol(['paciente', 'recepcion', 'medico', 'admin']);
 
-// Código de la cita que llega por la URL
-$codigo = $_GET['codigo'] ?? '';
+// Id de la cita que llega por la URL (se convierte a entero)
+$id_cita = (int) ($_GET['id'] ?? 0);
+
+// Cita con sus datos relacionados: JOIN con paciente, médico, especialidad, servicio y estado
+$pdo = Conexion::obtener();
+$sql = "SELECT c.id_cita, c.fecha, c.hora, c.motivo, c.id_medico,
+               p.nombre, p.apellido, p.documento, p.telefono, p.fecha_nacimiento,
+               p.id_usuario AS usuario_paciente, m.id_usuario AS usuario_medico,
+               CONCAT(m.titulo, ' ', u.nombre, ' ', u.apellido) AS medico,
+               e.nombre AS especialidad, s.nombre AS servicio, s.minutos,
+               ec.clave AS estado, ec.descripcion AS estado_texto, ec.activa
+        FROM citas c
+        JOIN paciente p     ON p.id_paciente = c.id_paciente
+        JOIN medico m       ON m.id_medico = c.id_medico
+        JOIN usuario u      ON u.id_usuario = m.id_usuario
+        JOIN especialidad e ON e.id_especialidad = c.id_especialidad
+        JOIN servicios s    ON s.id_servicio = c.id_servicio
+        JOIN estado_cita ec ON ec.id_estado = c.id_estado
+        WHERE c.id_cita = ?";
+$consulta = $pdo->prepare($sql);
+$consulta->execute([$id_cita]);
+$cita = $consulta->fetch(PDO::FETCH_ASSOC);
 
 // Si la cita no existe, se envía a la página de error ANTES de escribir HTML
-if (!isset($citas[$codigo])) {
+if ($cita === false) {
     redirigir('error.php?codigo=404');
 }
 
-// Datos relacionados: se buscan por su clave, como en el listado
-$cita     = $citas[$codigo];
-$paciente = $pacientes[$cita['expediente']];
-$medico   = $medicos[$cita['medico']];
-$servicio = $servicios[$cita['servicio']];
+// El paciente solo ve sus citas y el médico solo las de su agenda (se compara con el id de la sesión)
+if ($_SESSION['rol'] === 'paciente' && (int) $cita['usuario_paciente'] !== (int) $_SESSION['id_usuario']) {
+    redirigir('error.php?codigo=403');
+}
+if ($_SESSION['rol'] === 'medico' && (int) $cita['usuario_medico'] !== (int) $_SESSION['id_usuario']) {
+    redirigir('error.php?codigo=403');
+}
 
-// El paciente solo ve sus citas y el médico solo las de su agenda
-if ($_SESSION['rol'] === 'paciente' && $cita['expediente'] !== ($_SESSION['expediente'] ?? '')) {
-    redirigir('error.php?codigo=403');
-}
-if ($_SESSION['rol'] === 'medico' && $cita['medico'] !== ($_SESSION['medico'] ?? '')) {
-    redirigir('error.php?codigo=403');
-}
+// Mismas variables que usaba el Hito 2, ahora con datos de la base
+$codigo   = 'CIT-' . str_pad($cita['id_cita'], 4, '0', STR_PAD_LEFT);
+$cita['motivo'] = $cita['motivo'] ?? '';
+$paciente = ['nombre' => $cita['nombre'] . ' ' . $cita['apellido'], 'documento' => $cita['documento'],
+             'telefono' => $cita['telefono'], 'nacimiento' => $cita['fecha_nacimiento']];
+$medico   = ['nombre' => $cita['medico']];
+$servicio = ['nombre' => $cita['servicio'], 'minutos' => (int) $cita['minutos']];
 // Si procesar_nota.php encontró errores, dejó en la sesión los mensajes y lo escrito
 $errores_nota = $_SESSION['errores_nota'] ?? [];
 $datos_nota = $_SESSION['datos_nota'] ?? [];
@@ -45,7 +67,11 @@ $texto_hora = date('g:i', $marca) . (date('a', $marca) === 'am' ? ' a. m.' : ' p
 // Consultorio: depende del día de la semana en el horario del médico
 $claves_dia  = ['dom', 'lun', 'mar', 'mie', 'jue', 'vie', 'sab'];
 $clave_dia   = $claves_dia[date('w', $marca)];
-$consultorio = $horarios[$cita['medico']]['dias'][$clave_dia]['consultorio'] ?? '';
+$consulta = $pdo->prepare('SELECT hd.consultorio FROM horario h
+                           JOIN horario_dias hd ON hd.id_horario = h.id_horario
+                           WHERE h.id_medico = ? AND hd.dia = ?');
+$consulta->execute([$cita['id_medico'], $clave_dia]);
+$consultorio = (string) $consulta->fetchColumn();
 
 // Edad del paciente: diferencia de años, menos 1 si todavía no cumplió este año
 $nacimiento = strtotime($paciente['nacimiento']);
@@ -55,7 +81,7 @@ if (date('md') < date('md', $nacimiento)) {
 }
 
 // Se puede reprogramar o cancelar solo si la cita está activa y el paciente no ha llegado
-$se_puede_modificar = $estados[$cita['estado']]['activa'] && $cita['estado'] !== 'sala';
+$se_puede_modificar = $cita['activa'] && $cita['estado'] !== 'sala';
 
 $titulo = 'Cita ' . $codigo;
 $descripcion = 'Detalle de la cita ' . $codigo . ': datos del paciente, datos de la cita, nota de consulta e historial.';
@@ -72,7 +98,7 @@ require_once __DIR__ . '/includes/encabezado.php';
     </nav>
     <div class="eq05-titulo-fila">
       <div>
-        <h1>Cita <?php echo limpiar($codigo); ?> <span class="eq05-estado eq05-estado--<?php echo limpiar($cita['estado']); ?>"><?php echo limpiar($estados[$cita['estado']]['texto']); ?></span></h1>
+        <h1>Cita <?php echo limpiar($codigo); ?> <span class="eq05-estado eq05-estado--<?php echo limpiar($cita['estado']); ?>"><?php echo limpiar($cita['estado_texto']); ?></span></h1>
         <p class="eq05-texto-secundario"><time datetime="<?php echo limpiar($cita['fecha'] . 'T' . $cita['hora']); ?>"><?php echo limpiar($texto_fecha . ' · ' . $texto_hora); ?></time> · <?php echo $servicio['minutos']; ?> min<?php if ($consultorio !== ''): ?> · Consultorio <?php echo limpiar($consultorio); ?><?php endif; ?></p>
       </div>
     </div>
@@ -92,7 +118,7 @@ require_once __DIR__ . '/includes/encabezado.php';
           <section class="eq05-tarjeta" aria-labelledby="eq05-titulo-datos-cita">
             <h2 id="eq05-titulo-datos-cita">Cita</h2>
             <dl class="eq05-datos">
-              <dt>Especialidad</dt><dd><?php echo limpiar($especialidades[$cita['especialidad']]); ?></dd>
+              <dt>Especialidad</dt><dd><?php echo limpiar($cita['especialidad']); ?></dd>
               <dt>Servicio</dt><dd><?php echo limpiar($servicio['nombre']); ?> (<?php echo $servicio['minutos']; ?> min)</dd>
               <dt>Médico</dt><dd><?php echo limpiar($medico['nombre']); ?></dd>
               <dt>Motivo</dt><dd><?php echo $cita['motivo'] !== '' ? limpiar($cita['motivo']) : 'Sin motivo indicado'; ?></dd>
@@ -154,7 +180,7 @@ require_once __DIR__ . '/includes/encabezado.php';
         <section class="eq05-tarjeta" aria-labelledby="eq05-titulo-historial">
           <h2 id="eq05-titulo-historial">Historial</h2>
 
-          <p class="eq05-texto-secundario">Estado actual: <strong><?php echo limpiar($estados[$cita['estado']]['texto']); ?></strong>.</p>
+          <p class="eq05-texto-secundario">Estado actual: <strong><?php echo limpiar($cita['estado_texto']); ?></strong>.</p>
           <p class="eq05-texto-secundario"><small>El historial de cambios estará disponible cuando las citas se guarden en la base de datos.</small></p>
      
         </section>
