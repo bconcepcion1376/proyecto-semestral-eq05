@@ -1,4 +1,4 @@
-# MediAgenda – Hito 2: Integración frontend con PHP
+# MediAgenda – Hito 3: Persistencia MySQL seguro
 
 ## Propuesta del sistema
 
@@ -15,38 +15,68 @@
 ## Descripción
 MediAgenda es un sistema web de citas médicas para las clínicas privadas Minimed en Ciudad de Panamá. Permite a los pacientes reservar, reprogramar y cancelar citas en línea 24/7, sin depender del horario de recepción. El sistema bloquea automáticamente feriados nacionales de Panamá (incluidos carnaval y toma de posesión) y reagenda en bloque las citas cuando un médico se ausenta, evitando traslados innecesarios de los pacientes.
 
-## Requisitos y ejecución
+## Requisitos
 
-- **PHP 8.2.12** (incluido en XAMPP).
-- Sin base de datos, sin frameworks y sin Composer: los datos de ejemplo están en arreglos de PHP.
+- **XAMPP 8.2** con **PHP 8.2.12** y **MariaDB 10.4** (phpMyAdmin incluido).
+- Git para clonar el repositorio.
+- Sin frameworks, sin ORM y sin Composer: las consultas se escriben a mano con sentencias preparadas (PDO).
 
-### Opción 1 · Servidor embebido de PHP
+## Manual de instalación (desde cero)
 
-1. Clonar el repositorio y entrar a la rama de entrega:
+1. **Clonar el repositorio** y entrar a la rama de entrega:
 
    ```
    git clone https://github.com/bconcepcion1376/proyecto-semestral-eq05.git
    cd proyecto-semestral-eq05
-   git switch entrega-hito2
+   git switch benjamin/hito3
    ```
 
-2. Iniciar el servidor desde la carpeta del proyecto:
+2. **Copiar la carpeta** `proyecto-semestral-eq05` dentro de `C:\xampp\htdocs\`.
+
+3. **Iniciar Apache y MySQL** desde el panel de control de XAMPP (los dos en verde).
+
+4. **Crear la base de datos.** En phpMyAdmin (`http://localhost/phpmyadmin`) → pestaña **Importar**, importar los archivos de `sql/` **en este orden**:
+
+   | Orden | Archivo | Qué hace |
+   |---|---|---|
+   | 1 | `schema.sql` | Crea la base `mediaagenda` (utf8mb4) y sus tablas con PK, FK, UNIQUE y CHECK. |
+   | 2 | `seed.sql` | Carga los catálogos, usuarios de prueba, médicos, horarios, pacientes y las citas dictadas en clase. |
+   | 3 | `cambio_requerimiento.sql` | Cambio de requerimiento de la semana 15: columna `motivo_cancelacion` y consulta por motivo y especialidad. |
+   | 4 | `procedimientos.sql` | Procedimientos almacenados `sp_cancelar_cita` (con transacción) y `sp_reporte_cancelaciones`. |
+   | 5 | `usuario.sql` | Crea el usuario MySQL `bcc` con privilegios mínimos (SELECT, INSERT, UPDATE, DELETE, EXECUTE solo sobre `mediaagenda`). |
+
+   Antes de importar `usuario.sql`, cambiar la contraseña ficticia `Clave_Ficticia_2026` por una propia.
+
+   Alternativa por consola (desde la carpeta del proyecto):
 
    ```
-   C:\xampp\php\php.exe -S localhost:8000
+   C:\xampp\mysql\bin\mysql.exe -u root -e "source sql/schema.sql"
+   C:\xampp\mysql\bin\mysql.exe -u root -e "source sql/seed.sql"
+   C:\xampp\mysql\bin\mysql.exe -u root -e "source sql/cambio_requerimiento.sql"
+   C:\xampp\mysql\bin\mysql.exe -u root -e "source sql/procedimientos.sql"
+   C:\xampp\mysql\bin\mysql.exe -u root -e "source sql/usuario.sql"
    ```
 
-   Si PHP está en el PATH, basta con `php -S localhost:8000`.
+5. **Configurar la conexión.** Copiar `config/config.example.php` como `config/config.php` y escribir el usuario `bcc` y la misma contraseña que se puso en `usuario.sql`. `config/config.php` está en `.gitignore` y nunca se sube al repositorio.
 
-3. Abrir `http://localhost:8000/index.php` en el navegador.
+6. **Abrir** `http://localhost/proyecto-semestral-eq05/index.php`.
 
-### Opción 2 · Apache de XAMPP
+### Usuarios de prueba
 
-Necesaria para probar `.htaccess`, porque el servidor embebido (`php -S`) no lo lee.
+Todos tienen la contraseña `Medi2026`.
 
-1. Copiar la carpeta del proyecto en `C:\xampp\htdocs\`.
-2. Iniciar Apache desde el panel de control de XAMPP.
-3. Abrir `http://localhost/proyecto-semestral-eq05/index.php`.
+| Rol | Correo | Página inicial |
+|---|---|---|
+| Paciente | `ana.perez@mediagenda.test` | Mi perfil |
+| Recepción | `luisa.gomez@mediagenda.test` | Listado de citas |
+| Médico | `ignacio.valdelomar@mediagenda.test` | Mi agenda |
+| Administrador | `admin@mediagenda.test` | Panel administrativo |
+
+También se puede crear una cuenta de paciente desde **Registrarse**.
+
+### Respaldo y restauración
+
+Los comandos exactos y la evidencia de una restauración exitosa están en [`docs/respaldo.md`](docs/respaldo.md).
 
 ## Prefijo, color de acento y campo especial
 - **Prefijo:** `eq05-` (aplicado en todas las clases, IDs y variables CSS)
@@ -67,11 +97,32 @@ Necesaria para probar `.htaccess`, porque el servidor embebido (`php -S`) no lo 
 
 ## Datos semilla dictados en clase
 
+Cinco registros dictados en la semana 14, cargados en `sql/seed.sql`:
+
 | Expediente | Paciente | Especialidad | Médico | Fecha | Hora | Estado |
 |---|---|---|---|---|---|---|
-| 482915 | Lucía Montenegro-Ríos | Pediatría | Dr. Ignacio Valdelomar | 2026-11-12 | 09:30 | Confirmada |
-| 482916 | Teresa D'Alessio | Dermatología | Dra. Pilar Zamudio | 2026-11-13 | 14:00 | Pendiente |
-| 482917 | Hernán Quijada | Pediatría | Dr. Ignacio Valdelomar | 2026-11-12 | 10:00 | Cancelada |
+| 530121 | Lucía Montenegro-Ríos | Pediatría | Dr. Ignacio Valdelomar | 2026-12-02 | 09:30 | Confirmada |
+| 530122 | Teresa D'Alessio | Dermatología | Dra. Pilar Zamudio | 2026-12-03 | 14:00 | Pendiente |
+| 530123 | Hernán Quijada | Pediatría | Dr. Ignacio Valdelomar | 2026-12-02 | 10:00 | Cancelada |
+| 530124 | Josefina Núñez-O'Hara | Ginecología & Obstetricia | Dra. Ximena Ábrego | 2026-12-04 | 08:30 | Confirmada |
+| 530125 | Gabriel Ibáñez | Cardiología | Dr. Mateo Zárate | 2026-12-05 | 11:00 | Pendiente |
+
+## Hito 3 · Persistencia y seguridad
+
+| Requisito | Dónde está |
+|---|---|
+| Clase de conexión PDO (modo excepción, `utf8mb4`) | `clases/Conexion.php`; credenciales en `config/config.php` (fuera del repositorio) |
+| Sentencias preparadas en toda consulta con datos del usuario | login, listado (búsqueda y filtros), detalle, insertar cita, registro, horario y ausencias, cancelar |
+| Consultas con JOIN | listado y detalle de citas (paciente, médico, especialidad, servicio, estado); reporte por especialidad |
+| Sesiones | `session_regenerate_id()` al iniciar sesión, `exigir_rol()` en cada página y cierre de sesión que destruye la sesión |
+| Contraseñas | `password_hash` al registrar y `password_verify` al iniciar sesión; mensaje genérico ante credenciales inválidas |
+| Token CSRF | insertar cita, cancelar cita, registro y horario |
+| Transacciones | registro (usuario + paciente), horario + ausencia, y `sp_cancelar_cita` |
+| Auditoría | tabla `auditoria`: login, insert de cita, usuario y ausencia; update de horario y cancelación |
+| Procedimientos almacenados | `sp_cancelar_cita` (transacción con ROLLBACK) y `sp_reporte_cancelaciones` (reporte en `reporte_cancelaciones.php`) |
+| Cambio de requerimiento (semana 15) | motivo de cancelación (paciente, médico o clínica): `sql/cambio_requerimiento.sql`, formulario de cancelar en el listado y reporte |
+
+**Pendiente (declarado):** la nota de consulta (`procesar_nota.php`) y recuperar contraseña siguen como en el Hito 2, sin guardar en la base. Al registrar una ausencia se muestra cuántas citas se afectan, pero el reagendado automático todavía no mueve las citas.
 
 ## Formularios: GET y POST
 
@@ -220,6 +271,18 @@ Se utilizó inteligencia artificial (Qwen) exclusivamente como **asistente de au
 | Benjamin Concepcion | Claude (Anthropic) | Guía paso a paso, explicación de conceptos (GET y POST, includes, `htmlspecialchars`, `http_response_code`, zona horaria), interpretación de errores y revisión de cada cambio antes del commit. | Migración de `index`, `login`, `registro`, `recuperar`, `principal_formulario`, `principal_listado`, `principal_detalle`, `error` y `legal`; revisión del Pull Request de Alvaro. |
 | Benjamin Concepcion | Claude (Anthropic) | Generó el código de las filas 4 a 6 del calendario, que Benjamin revisó y adaptó. | `principal_formulario.php` (calendario de noviembre 2026). |
 | Benjamin Concepcion | Claude (Anthropic) | Generó un borrador de `includes/encabezado.php` que se entregó a Alvaro como referencia. | `includes/encabezado.php` |
+| Alvaro Guardia | (completar) | (completar) | (completar) |
+| Dana Wing | (completar) | (completar) | (completar) |
+| Edwin Vergara | (completar) | (completar) | (completar) |
+
+### Hito 3
+
+| Integrante | Herramienta | Para qué | En qué parte |
+|---|---|---|---|
+| Benjamin Concepcion | Claude (Anthropic) | Explicación de conceptos (PDO, sentencias preparadas, JOIN, transacciones, procedimientos almacenados, CSRF, respaldo con `mysqldump`), interpretación de errores y prueba de cada archivo antes del commit. | Todo el Hito 3. |
+| Benjamin Concepcion | Claude (Anthropic) | Plantillas con espacios en blanco que Benjamin completó. | `procesar_login.php`, `principal_listado.php`, `principal_detalle.php`, `sql/cambio_requerimiento.sql`, `sql/procedimientos.sql` |
+| Benjamin Concepcion | Claude (Anthropic) | Generó el código, que Benjamin revisó y probó. | `procesar_cancelar.php`, `reporte_cancelaciones.php`, `includes/datos_bd.php`; INSERT y CSRF de `procesar_principal.php`; registro (`procesar_registro.php`); horario y ausencias (`procesar_secundaria.php`, `secundaria_formulario.php`, consultorios de `clases/Horario.php`); cambios de `index.php` y `panel.php` |
+| Benjamin Concepcion | Claude (Anthropic) | Correcciones directas: comentarios de `seed.sql`, líneas reubicadas en `procesar_login.php` y en `principal_listado.php`; contraseña ficticia en `sql/usuario.sql`. Redactó este README del Hito 3 y realizó los commits y push aprobados por Benjamin. | `seed.sql`, `procesar_login.php`, `principal_listado.php`, `usuario.sql`, `README.md` |
 | Alvaro Guardia | (completar) | (completar) | (completar) |
 | Dana Wing | (completar) | (completar) | (completar) |
 | Edwin Vergara | (completar) | (completar) | (completar) |
