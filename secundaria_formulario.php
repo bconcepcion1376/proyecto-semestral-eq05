@@ -4,7 +4,7 @@ define('APP_ACCESO', true);
 
 require_once __DIR__ . '/includes/funciones.php';
 
-require_once __DIR__ . '/config/datos_demo.php';
+require_once __DIR__ . '/includes/datos_bd.php';
 exigir_rol(['recepcion', 'medico', 'admin']);
 
 // Si procesar_secundaria.php encontró errores, dejó en la sesión los mensajes y lo enviado.
@@ -13,9 +13,9 @@ $errores = $_SESSION['errores_horario'] ?? [];
 $enviado = $_SESSION['datos_horario'] ?? [];
 unset($_SESSION['errores_horario'], $_SESSION['datos_horario']);
 
-$valor_medico = $_GET['medico'] ?? 'rios'; // Valor predeterminado si no se proporciona un médico
+$valor_medico = $_GET['medico'] ?? '3'; // Valor predeterminado si no se proporciona un médico
 if (!isset($medicos[$valor_medico])) {
-    $valor_medico = 'rios'; // Valor predeterminado si el médico no existe
+    $valor_medico = '3'; // Valor predeterminado si el médico no existe
 }
 
 $medico  = $medicos[$valor_medico];
@@ -24,7 +24,7 @@ $horario = $horarios[$valor_medico] ?? null;
 // Días de la tabla (clave => nombre visible) y consultorios disponibles
 $dias_semana = ['lun' => 'Lunes', 'mar' => 'Martes', 'mie' => 'Miércoles',
                 'jue' => 'Jueves', 'vie' => 'Viernes', 'sab' => 'Sábado'];
-$consultorios = ['101', '204', '206'];
+$consultorios = ['101', '107', '204', '206', '207'];
 
 // Si se vuelve con errores, la tabla, la duración y la vigencia muestran lo que se envió
 if (!empty($enviado)) {
@@ -45,16 +45,16 @@ if (!empty($enviado)) {
 }
 
 // Ausencia: llega por GET al pulsar "Ver horario". Si no llega o no es válida, se usa la de ejemplo.
-$valor_aus_desde = $enviado['ausencia_desde'] ?? $_GET['ausencia_desde'] ?? '2026-11-12';
+$valor_aus_desde = $enviado['ausencia_desde'] ?? $_GET['ausencia_desde'] ?? '';
 if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $valor_aus_desde)
     || $valor_aus_desde < '2026-11-01' || $valor_aus_desde > '2027-04-02') {
-    $valor_aus_desde = '2026-11-12';
+    $valor_aus_desde = '';   // sin ausencia
 }
 
-$valor_aus_hasta = $enviado['ausencia_hasta'] ?? $_GET['ausencia_hasta'] ?? '2026-11-16';
+$valor_aus_hasta = $enviado['ausencia_hasta'] ?? $_GET['ausencia_hasta'] ?? '';
 if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $valor_aus_hasta)
     || $valor_aus_hasta < '2026-11-01' || $valor_aus_hasta > '2027-04-02') {
-    $valor_aus_hasta = '2026-11-16';
+    $valor_aus_hasta = $valor_aus_desde;
 }
 
 // "Hasta" no puede ser anterior a "Desde"
@@ -122,7 +122,7 @@ require_once __DIR__ . '/includes/encabezado.php';
         <select id="eq05-hor-medico" name="medico" required>
           <option value="">Seleccione…</option>
           <?php foreach ($medicos as $clave_medico => $datos_medico): ?>
-          <option value="<?php echo limpiar($clave_medico); ?>" <?php echo $clave_medico === $valor_medico ? 'selected' : ''; ?>><?php echo limpiar($datos_medico['nombre']); ?> · <?php echo limpiar($especialidades[$datos_medico['especialidad']]); ?></option>
+          <option value="<?php echo limpiar($clave_medico); ?>" <?php echo (string) $clave_medico === $valor_medico ? 'selected' : ''; ?>><?php echo limpiar($datos_medico['nombre']); ?> · <?php echo limpiar($especialidades[$datos_medico['especialidad']]); ?></option>
           <?php endforeach; ?>
         </select>
         <button class="eq05-boton" type="submit" formaction="secundaria_formulario.php" formmethod="get" formnovalidate>Ver horario</button>        
@@ -248,7 +248,8 @@ require_once __DIR__ . '/includes/encabezado.php';
         </fieldset>
 
       <div class="eq05-acciones">
-        <button class="eq05-boton eq05-boton--primario" type="submit"><?php echo $total_afectadas > 0 ? 'Guardar y reagendar ' . $texto_citas : 'Guardar'; ?></button>
+        <?php // El token CSRF va en el botón: solo se envía al guardar (POST), no con "Ver horario" (GET) ?>
+        <button class="eq05-boton eq05-boton--primario" type="submit" name="token_csrf" value="<?php echo limpiar(generar_token_csrf()); ?>"><?php echo $total_afectadas > 0 ? 'Guardar y reagendar ' . $texto_citas : 'Guardar'; ?></button>
       <a class="eq05-boton" href="panel.php">Cancelar</a>
       </div>
     </form>

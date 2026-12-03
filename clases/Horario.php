@@ -67,7 +67,7 @@ class Horario {
         if (!in_array($clave, ['lun', 'mar', 'mie', 'jue', 'vie', 'sab'], true)) {
             return false;
         }
-        if (!in_array($consultorio, ['101', '204', '206'], true)) {
+        if (!in_array($consultorio, ['101', '107', '204', '206', '207'], true)) {
             return false;
         }
         // "Desde" tiene que ser antes que "Hasta" (las horas HH:MM se comparan como texto)

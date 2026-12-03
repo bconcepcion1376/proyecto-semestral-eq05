@@ -1,7 +1,7 @@
 <?php
 define('APP_ACCESO', true);
 require_once 'includes/funciones.php';
-require_once 'config/datos_demo.php';
+require_once 'includes/datos_bd.php';
 exigir_rol(['recepcion', 'admin']);
 require_once 'clases/Validador.php';
 require_once 'clases/Horario.php';
@@ -9,6 +9,11 @@ require_once 'clases/Horario.php';
 // Este script solo acepta el envío del formulario (POST)
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     redirigir('secundaria_formulario.php');
+}
+
+// Token CSRF: confirma que el formulario salió de nuestra página
+if (!verificar_token_csrf($_POST['token_csrf'] ?? '')) {
+    redirigir('error.php?codigo=403');
 }
 
 // Datos generales del horario.
@@ -43,7 +48,7 @@ $validador = new Validador();
 
 // Médico: obligatorio y que exista en la lista
 $validador->requerido('medico', $medico, 'Médico');
-$validador->enLista('medico', $medico, 'Médico', array_keys($medicos));
+$validador->enLista('medico', $medico, 'Médico', array_map('strval', array_keys($medicos)));
 
 // Duración: obligatoria, entre 10 y 120, en saltos de 10
 $validador->requerido('duracion', $duracion, 'Duración de cada espacio');
@@ -70,8 +75,11 @@ foreach ($dias_semana as $clave_dia => $nombre_dia) {
     $validador->hora($clave_dia . '_hasta', $dia['hasta'], "$nombre_dia, hasta");
     $validador->regla($clave_dia . '_hasta', $dia['desde'] < $dia['hasta'],
                       "En $nombre_dia, la hora final debe ser posterior a la inicial.");
+    // La clínica atiende de 8:00 a 18:00 (la base tiene la misma regla con CHECK)
+    $validador->regla($clave_dia . '_hasta', $dia['desde'] >= '08:00' && $dia['hasta'] <= '18:00',
+                      "En $nombre_dia, el horario debe estar entre 8:00 y 18:00.");
     $validador->requerido($clave_dia . '_consultorio', $dia['consultorio'], "$nombre_dia, consultorio");
-    $validador->enLista($clave_dia . '_consultorio', $dia['consultorio'], "$nombre_dia, consultorio", ['101', '204', '206']);
+    $validador->enLista($clave_dia . '_consultorio', $dia['consultorio'], "$nombre_dia, consultorio", ['101', '107', '204', '206', '207']);
 }
 $validador->regla('dias', $dias_marcados > 0, 'Marque al menos un día de atención.');
 
@@ -83,6 +91,11 @@ if ($aus_desde !== '' || $aus_hasta !== '') {
     $validador->fecha('ausencia_hasta', $aus_hasta, 'Ausencia hasta', '2026-11-01', '2027-04-02');
     $validador->regla('ausencia_hasta', $aus_hasta >= $aus_desde,
                       'La fecha final de la ausencia no puede ser anterior a la inicial.');
+    // No debe cruzarse con otra ausencia del mismo médico (consulta preparada)
+    $consulta = $pdo->prepare('SELECT COUNT(*) FROM ausencias WHERE id_medico = ? AND desde <= ? AND hasta >= ?');
+    $consulta->execute([$medico, $aus_hasta, $aus_desde]);
+    $validador->regla('ausencia_desde', (int) $consulta->fetchColumn() === 0,
+                      'El médico ya tiene una ausencia registrada en esas fechas.');
 }
 $validador->enLista('ausencia_motivo', $aus_motivo, 'Motivo', ['congreso', 'vacaciones', 'incapacidad', 'otro']);
 $validador->longitud('ausencia_nota', $aus_nota, 'Nota interna', 1, 200);
@@ -108,6 +121,48 @@ foreach ($dias_semana as $clave_dia => $nombre_dia) {
     if ($dia['atiende'] === 'si') {
         $horario->agregarDia($clave_dia, $dia['desde'], $dia['hasta'], $dia['consultorio']);
     }
+}
+
+// ---------- Se guarda en la base (una transacción: todo o nada) ----------
+try {
+    $pdo->beginTransaction();
+
+    // Horario del médico: se actualiza si existe; si no, se crea
+    $consulta = $pdo->prepare('SELECT id_horario FROM horario WHERE id_medico = ?');
+    $consulta->execute([$medico]);
+    $id_horario = $consulta->fetchColumn();
+    if ($id_horario === false) {
+        $pdo->prepare('INSERT INTO horario (id_medico, duracion, vigente_desde) VALUES (?, ?, ?)')
+            ->execute([$medico, $horario->getDuracion(), $horario->getVigenteDesde()]);
+        $id_horario = (int) $pdo->lastInsertId();
+    } else {
+        $pdo->prepare('UPDATE horario SET duracion = ?, vigente_desde = ? WHERE id_horario = ?')
+            ->execute([$horario->getDuracion(), $horario->getVigenteDesde(), $id_horario]);
+    }
+
+    // Días: se borran los anteriores y se insertan los marcados
+    $pdo->prepare('DELETE FROM horario_dias WHERE id_horario = ?')->execute([$id_horario]);
+    $insertar_dia = $pdo->prepare('INSERT INTO horario_dias (id_horario, dia, desde, hasta, consultorio) VALUES (?, ?, ?, ?, ?)');
+    foreach ($horario->getDias() as $clave_dia => $dia) {
+        $insertar_dia->execute([$id_horario, $clave_dia, $dia['desde'], $dia['hasta'], $dia['consultorio']]);
+    }
+
+    $aud = $pdo->prepare('INSERT INTO auditoria (id_usuario, rol, accion, tabla_afectada, id_registro, ruta)
+                          VALUES (?, ?, ?, ?, ?, ?)');
+    $aud->execute([$_SESSION['id_usuario'], $_SESSION['rol'], 'update', 'horario', $id_horario, 'procesar_secundaria.php']);
+
+    // Ausencia (solo si se llenaron las fechas)
+    if ($aus_desde !== '') {
+        $pdo->prepare('INSERT INTO ausencias (id_medico, desde, hasta, motivo, nota) VALUES (?, ?, ?, ?, ?)')
+            ->execute([$medico, $aus_desde, $aus_hasta, $aus_motivo, $aus_nota !== '' ? $aus_nota : null]);
+        $aud->execute([$_SESSION['id_usuario'], $_SESSION['rol'], 'insert', 'ausencias', (int) $pdo->lastInsertId(), 'procesar_secundaria.php']);
+    }
+
+    $pdo->commit();
+} catch (PDOException $e) {
+    $pdo->rollBack();
+    error_log($e->getMessage());
+    redirigir('error.php?codigo=500');
 }
 
 // Citas que afecta la ausencia (misma regla que la vista previa del formulario)
@@ -138,7 +193,7 @@ require_once 'includes/encabezado.php';
 
   <main id="eq05-principal" class="eq05-contenedor">
     <h1>Horario guardado</h1>
-    <p class="eq05-subtitulo">Estos son los datos recibidos y validados. Todavía no hay base de datos: se guardarán en el Hito 3.</p>
+    <p class="eq05-subtitulo">Estos son los datos recibidos y validados. El horario y la ausencia quedaron guardados en la base de datos.</p>
 
     <h2><?php echo limpiar($medicos[$horario->getMedico()]['nombre']); ?></h2>
     <p>Duración de cada espacio: <strong><?php echo $horario->getDuracion(); ?> min</strong> · Vigente desde: <strong><?php echo formatear_fecha($horario->getVigenteDesde()); ?></strong></p>
