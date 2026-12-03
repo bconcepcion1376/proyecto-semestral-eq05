@@ -23,6 +23,8 @@ MediAgenda es un sistema web de citas médicas para las clínicas privadas Minim
 
 ## Manual de instalación (desde cero)
 
+Resumen de los pasos. El manual completo, con comprobaciones, problemas frecuentes y el registro de la prueba hecha por alguien ajeno al equipo, está en [`docs/manual_instalacion.md`](docs/manual_instalacion.md).
+
 1. **Clonar el repositorio** y entrar a la rama de entrega:
 
    ```
@@ -45,19 +47,19 @@ MediAgenda es un sistema web de citas médicas para las clínicas privadas Minim
    | 4 | `procedimientos.sql` | Procedimientos almacenados `sp_cancelar_cita` (con transacción) y `sp_reporte_cancelaciones`. |
    | 5 | `usuario.sql` | Crea el usuario MySQL `bcc` con privilegios mínimos (SELECT, INSERT, UPDATE, DELETE, EXECUTE solo sobre `mediaagenda`). |
 
-   Antes de importar `usuario.sql`, cambiar la contraseña ficticia `Clave_Ficticia_2026` por una propia.
+   `usuario.sql` trae la contraseña ficticia `Clave_Ficticia_2026`, la misma de `config.example.php`. Se recomienda cambiarla por una propia en los dos lugares.
 
    Alternativa por consola (desde la carpeta del proyecto):
 
    ```
-   C:\xampp\mysql\bin\mysql.exe -u root -e "source sql/schema.sql"
-   C:\xampp\mysql\bin\mysql.exe -u root -e "source sql/seed.sql"
-   C:\xampp\mysql\bin\mysql.exe -u root -e "source sql/cambio_requerimiento.sql"
-   C:\xampp\mysql\bin\mysql.exe -u root -e "source sql/procedimientos.sql"
-   C:\xampp\mysql\bin\mysql.exe -u root -e "source sql/usuario.sql"
+   C:\xampp\mysql\bin\mysql.exe -u root --default-character-set=utf8mb4 -e "source sql/schema.sql"
+   C:\xampp\mysql\bin\mysql.exe -u root --default-character-set=utf8mb4 -e "source sql/seed.sql"
+   C:\xampp\mysql\bin\mysql.exe -u root --default-character-set=utf8mb4 -e "source sql/cambio_requerimiento.sql"
+   C:\xampp\mysql\bin\mysql.exe -u root --default-character-set=utf8mb4 -e "source sql/procedimientos.sql"
+   C:\xampp\mysql\bin\mysql.exe -u root --default-character-set=utf8mb4 -e "source sql/usuario.sql"
    ```
 
-5. **Configurar la conexión.** Copiar `config/config.example.php` como `config/config.php` y escribir el usuario `bcc` y la misma contraseña que se puso en `usuario.sql`. `config/config.php` está en `.gitignore` y nunca se sube al repositorio.
+5. **Configurar la conexión.** Copiar `config/config.example.php` como `config/config.php`. Ya trae el usuario `bcc` y la contraseña de `usuario.sql`; si se cambió la contraseña, escribir la misma aquí. `config/config.php` está en `.gitignore` y nunca se sube al repositorio.
 
 6. **Abrir** `http://localhost/proyecto-semestral-eq05/index.php`.
 
@@ -282,7 +284,7 @@ Se utilizó inteligencia artificial (Qwen) exclusivamente como **asistente de au
 | Benjamin Concepcion | Claude (Anthropic) | Explicación de conceptos (PDO, sentencias preparadas, JOIN, transacciones, procedimientos almacenados, CSRF, respaldo con `mysqldump`), interpretación de errores y prueba de cada archivo antes del commit. | Todo el Hito 3. |
 | Benjamin Concepcion | Claude (Anthropic) | Plantillas con espacios en blanco que Benjamin completó. | `procesar_login.php`, `principal_listado.php`, `principal_detalle.php`, `sql/cambio_requerimiento.sql`, `sql/procedimientos.sql` |
 | Benjamin Concepcion | Claude (Anthropic) | Generó el código, que Benjamin revisó y probó. | `procesar_cancelar.php`, `reporte_cancelaciones.php`, `includes/datos_bd.php`; INSERT y CSRF de `procesar_principal.php`; registro (`procesar_registro.php`); horario y ausencias (`procesar_secundaria.php`, `secundaria_formulario.php`, consultorios de `clases/Horario.php`); cambios de `index.php` y `panel.php` |
-| Benjamin Concepcion | Claude (Anthropic) | Correcciones directas: comentarios de `seed.sql`, líneas reubicadas en `procesar_login.php` y en `principal_listado.php`; contraseña ficticia en `sql/usuario.sql`; formato de `docs/respaldo.md` (bloques de código y viñetas, sin cambiar los comandos). Redactó este README del Hito 3 y realizó los commits y push aprobados por Benjamin. | `seed.sql`, `procesar_login.php`, `principal_listado.php`, `usuario.sql`, `docs/respaldo.md`, `README.md` |
+| Benjamin Concepcion | Claude (Anthropic) | Correcciones directas: comentarios de `seed.sql`, líneas reubicadas en `procesar_login.php` y en `principal_listado.php`; contraseña ficticia en `sql/usuario.sql`; formato de `docs/respaldo.md` (bloques de código y viñetas, sin cambiar los comandos); usuario `bcc` en `config/config.example.php`. Redactó este README del Hito 3 y `docs/manual_instalacion.md`, y realizó los commits y push aprobados por Benjamin. | `seed.sql`, `procesar_login.php`, `principal_listado.php`, `usuario.sql`, `config.example.php`, `docs/respaldo.md`, `docs/manual_instalacion.md`, `README.md` |
 | Alvaro Guardia | (completar) | (completar) | (completar) |
 | Dana Wing | (completar) | (completar) | (completar) |
 | Edwin Vergara | (completar) | (completar) | (completar) |

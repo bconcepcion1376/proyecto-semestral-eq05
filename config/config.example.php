@@ -3,6 +3,6 @@ defined('APP_ACCESO') or exit('Acceso denegado');
 return [
     'host'    => 'localhost',
     'bd'      => 'mediaagenda',
-    'usuario' => 'edu',
-    'clave'   => 'EstaClave_2026*'
+    'usuario' => 'bcc',
+    'clave'   => 'Clave_Ficticia_2026'
 ];
