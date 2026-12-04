@@ -7,7 +7,9 @@ require_once __DIR__ . '/includes/funciones.php';
 // Si procesar_login.php encontró errores, dejó en la sesión los mensajes y el correo escrito
 $errores = $_SESSION['errores_login'] ?? [];
 $correo_escrito = $_SESSION['correo_login'] ?? '';
-unset($_SESSION['errores_login'], $_SESSION['correo_login']);
+// Aviso de éxito que deja recuperar.php al cambiar la contraseña
+$aviso = $_SESSION['aviso_login'] ?? '';
+unset($_SESSION['errores_login'], $_SESSION['correo_login'], $_SESSION['aviso_login']);
 
 $titulo = 'Iniciar sesión';
 $descripcion = 'Inicie sesión en MediAgenda para reservar, reprogramar o cancelar sus citas médicas.';
@@ -20,6 +22,13 @@ require_once __DIR__ . '/includes/encabezado.php';
       <section class="eq05-tarjeta" aria-labelledby="eq05-titulo-login">
         <h1 id="eq05-titulo-login">Iniciar sesión</h1>
         <p class="eq05-subtitulo">Acceda para reservar y gestionar sus citas.</p>
+
+        <?php if ($aviso !== ''): ?>
+        <div class="eq05-aviso eq05-aviso--exito" role="status">
+          <img src="img/iconos/exito.svg" alt="Icono de éxito" width="22" height="22">
+          <p><?php echo limpiar($aviso); ?></p>
+        </div>
+        <?php endif; ?>
 
         <?php if (!empty($errores)): ?>
         <div class="eq05-aviso eq05-aviso--error" role="alert">

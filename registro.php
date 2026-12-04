@@ -3,7 +3,7 @@
 define('APP_ACCESO', true);
 
 require_once __DIR__ . '/includes/funciones.php';
-require_once __DIR__ . '/config/datos_demo.php';
+require_once __DIR__ . '/includes/datos_bd.php';
 
 // Si procesar_registro.php encontró errores, dejó en la sesión los mensajes y lo escrito
 // (nunca las contraseñas). Se leen y se borran enseguida.
