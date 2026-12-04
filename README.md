@@ -114,17 +114,20 @@ Cinco registros dictados en la semana 14, cargados en `sql/seed.sql`:
 | Requisito | Dónde está |
 |---|---|
 | Clase de conexión PDO (modo excepción, `utf8mb4`) | `clases/Conexion.php`; credenciales en `config/config.php` (fuera del repositorio) |
-| Sentencias preparadas en toda consulta con datos del usuario | login, listado (búsqueda y filtros), detalle, insertar cita, registro, horario y ausencias, cancelar |
+| Sentencias preparadas en toda consulta con datos del usuario | login, listado (búsqueda y filtros), detalle, insertar cita, registro, horario y ausencias, cancelar, recuperar contraseña |
 | Consultas con JOIN | listado y detalle de citas (paciente, médico, especialidad, servicio, estado); reporte por especialidad |
 | Sesiones | `session_regenerate_id()` al iniciar sesión, `exigir_rol()` en cada página y cierre de sesión que destruye la sesión |
 | Contraseñas | `password_hash` al registrar y `password_verify` al iniciar sesión; mensaje genérico ante credenciales inválidas |
-| Token CSRF | insertar cita, cancelar cita, registro y horario |
-| Transacciones | registro (usuario + paciente), horario + ausencia, y `sp_cancelar_cita` |
-| Auditoría | tabla `auditoria`: login, insert de cita, usuario y ausencia; update de horario y cancelación |
+| Recuperar contraseña | `recuperar.php`: código de 6 dígitos (`random_int`) guardado en la sesión solo como hash, vence a los 30 min, máximo 5 intentos y un solo uso; misma respuesta exista o no el correo; `UPDATE` de la contraseña + auditoría en una transacción |
+| Token CSRF | insertar cita, cancelar cita, registro, horario y recuperar contraseña |
+| Transacciones | registro (usuario + paciente), horario + ausencia, recuperar contraseña (clave + auditoría) y `sp_cancelar_cita` |
+| Auditoría | tabla `auditoria`: login, insert de cita, usuario y ausencia; update de horario, contraseña recuperada y cancelación |
 | Procedimientos almacenados | `sp_cancelar_cita` (transacción con ROLLBACK) y `sp_reporte_cancelaciones` (reporte en `reporte_cancelaciones.php`) |
 | Cambio de requerimiento (semana 15) | motivo de cancelación (paciente, médico o clínica): `sql/cambio_requerimiento.sql`, formulario de cancelar en el listado y reporte |
 
-**Pendiente (declarado):** la nota de consulta (`procesar_nota.php`) y recuperar contraseña siguen como en el Hito 2, sin guardar en la base. Al registrar una ausencia se muestra cuántas citas se afectan, pero el reagendado automático todavía no mueve las citas.
+**Recuperar contraseña, límites:** XAMPP no tiene servidor de correo, así que el envío se simula: el código se escribe en el registro de errores del servidor (`C:\xampp\apache\logs\error.log`), nunca en pantalla. Como el código se guarda en la sesión, hay que pedirlo y usarlo desde el mismo navegador. Las sesiones abiertas en otros equipos no se cierran.
+
+**Pendiente (declarado):** la nota de consulta (`procesar_nota.php`) sigue como en el Hito 2, sin guardar en la base. Al registrar una ausencia se muestra cuántas citas se afectan, pero el reagendado automático todavía no mueve las citas.
 
 ## Formularios: GET y POST
 
@@ -285,6 +288,7 @@ Se utilizó inteligencia artificial (Qwen) exclusivamente como **asistente de au
 | Benjamin Concepcion | Claude (Anthropic) | Plantillas con espacios en blanco que Benjamin completó. | `procesar_login.php`, `principal_listado.php`, `principal_detalle.php`, `sql/cambio_requerimiento.sql`, `sql/procedimientos.sql` |
 | Benjamin Concepcion | Claude (Anthropic) | Generó el código, que Benjamin revisó y probó. | `procesar_cancelar.php`, `reporte_cancelaciones.php`, `includes/datos_bd.php`; INSERT y CSRF de `procesar_principal.php`; registro (`procesar_registro.php`); horario y ausencias (`procesar_secundaria.php`, `secundaria_formulario.php`, consultorios de `clases/Horario.php`); cambios de `index.php` y `panel.php` |
 | Benjamin Concepcion | Claude (Anthropic) | Correcciones directas: comentarios de `seed.sql`, líneas reubicadas en `procesar_login.php` y en `principal_listado.php`; contraseña ficticia en `sql/usuario.sql`; formato de `docs/respaldo.md` (bloques de código y viñetas, sin cambiar los comandos); usuario `bcc` en `config/config.example.php`. Redactó este README del Hito 3 y `docs/manual_instalacion.md`, y realizó los commits y push aprobados por Benjamin. | `seed.sql`, `procesar_login.php`, `principal_listado.php`, `usuario.sql`, `config.example.php`, `docs/respaldo.md`, `docs/manual_instalacion.md`, `README.md` |
+| Benjamin Concepcion | Claude (Anthropic) | Generó el código de recuperar contraseña y del aviso de éxito en el login, y lo probó con curl. | `recuperar.php`, `login.php` |
 | Benjamin Concepcion | Claude (Anthropic) | Generó la presentación del Hito 3 y su libreto a partir de los wireframes del Hito 1, este README y el código; el equipo los revisó. | `docs/presentacion_hito3_mediagenda.pptx`, `docs/libreto_presentacion_hito3.docx` y su PDF |
 | Alvaro Guardia | (completar) | (completar) | (completar) |
 | Dana Wing | (completar) | (completar) | (completar) |
