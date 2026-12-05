@@ -54,6 +54,13 @@ $errores_nota = $_SESSION['errores_nota'] ?? [];
 $datos_nota = $_SESSION['datos_nota'] ?? [];
 unset($_SESSION['errores_nota'], $_SESSION['datos_nota']);
 
+// Si procesar_reprogramar.php encontró errores, dejó en la sesión los mensajes y la fecha/hora escritas
+$errores_reprogramar = $_SESSION['errores_reprogramar'] ?? [];
+$datos_reprogramar   = $_SESSION['datos_reprogramar'] ?? [];
+// Mensaje de éxito que dejan procesar_cancelar.php o procesar_reprogramar.php (se muestra una sola vez)
+$mensaje_exito = $_SESSION['mensaje_exito'] ?? '';
+unset($_SESSION['errores_reprogramar'], $_SESSION['datos_reprogramar'], $_SESSION['mensaje_exito']);
+
 // Fecha y hora en español para el subtítulo
 $dias  = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
 $meses = [1 => 'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio',
@@ -82,6 +89,9 @@ if (date('md') < date('md', $nacimiento)) {
 
 // Se puede reprogramar o cancelar solo si la cita está activa y el paciente no ha llegado
 $se_puede_modificar = $cita['activa'] && $cita['estado'] !== 'sala';
+
+// Solo recepción y administración reprograman o cancelan (los procesar_*.php lo vuelven a verificar)
+$puede_gestionar = in_array($_SESSION['rol'], ['recepcion', 'admin'], true);
 
 $titulo = 'Cita ' . $codigo;
 $descripcion = 'Detalle de la cita ' . $codigo . ': datos del paciente, datos de la cita, nota de consulta e historial.';
@@ -171,10 +181,74 @@ require_once __DIR__ . '/includes/encabezado.php';
       <aside>
         <section class="eq05-tarjeta" aria-labelledby="eq05-titulo-acciones">
           <h2 id="eq05-titulo-acciones">Acciones</h2>
-          <p><button class="eq05-boton eq05-boton--bloque" type="button" <?php echo $se_puede_modificar ? '' : 'disabled'; ?>>Reprogramar</button></p>
-          <p><button class="eq05-boton eq05-boton--bloque" type="button" <?php echo $se_puede_modificar ? '' : 'disabled'; ?>>Cancelar cita</button></p>
-          <?php if (!$se_puede_modificar): ?>
+
+          <?php if ($mensaje_exito !== ''): ?>
+          <div class="eq05-aviso eq05-aviso--exito" role="status">
+            <img src="img/iconos/exito.svg" alt="" width="22" height="22">
+            <p><?php echo limpiar($mensaje_exito); ?></p>
+          </div>
+          <?php endif; ?>
+
+          <?php if (!$puede_gestionar): ?>
+          <?php // Paciente y médico ven la cita, pero los cambios los hace recepción ?>
+          <p class="eq05-texto-secundario"><small>Para reprogramar o cancelar esta cita, comuníquese con recepción.</small></p>
+
+          <?php elseif (!$se_puede_modificar): ?>
+          <p><button class="eq05-boton eq05-boton--bloque" type="button" disabled>Reprogramar</button></p>
+          <p><button class="eq05-boton eq05-boton--bloque" type="button" disabled>Cancelar cita</button></p>
           <p class="eq05-texto-secundario"><small>No disponibles: <?php echo $cita['estado'] === 'sala' ? 'el paciente ya llegó.' : 'la cita ya no está activa.'; ?></small></p>
+
+          <?php else: ?>
+          <?php // ---------- Reprogramar: nueva fecha y hora, mismo médico y servicio ---------- ?>
+          <?php if (!empty($errores_reprogramar)): ?>
+          <div class="eq05-aviso eq05-aviso--error" role="alert">
+            <img src="img/iconos/advertencia.svg" alt="Icono de advertencia" width="22" height="22">
+            <div>
+              <?php mostrar_errores($errores_reprogramar); ?>
+            </div>
+          </div>
+          <?php endif; ?>
+          <form class="eq05-form" id="eq05-form-reprogramar" action="procesar_reprogramar.php" method="post">
+            <input type="hidden" name="token_csrf" value="<?php echo limpiar(generar_token_csrf()); ?>">
+            <input type="hidden" name="id_cita" value="<?php echo (int) $cita['id_cita']; ?>">
+            <fieldset class="eq05-conjunto-campos">
+              <legend>Reprogramar</legend>
+              <div class="eq05-campo">
+                <label for="eq05-reprogramar-fecha">Nueva fecha <span class="eq05-requerido">*</span></label>
+                <input type="date" id="eq05-reprogramar-fecha" name="fecha" min="2026-11-01" max="2027-04-02" required
+                       value="<?php echo limpiar($datos_reprogramar['fecha'] ?? $cita['fecha']); ?>">
+              </div>
+              <div class="eq05-campo">
+                <label for="eq05-reprogramar-hora">Nueva hora <span class="eq05-requerido">*</span></label>
+                <input type="time" id="eq05-reprogramar-hora" name="hora" required
+                       value="<?php echo limpiar($datos_reprogramar['hora'] ?? substr($cita['hora'], 0, 5)); ?>">
+              </div>
+              <p><button class="eq05-boton eq05-boton--bloque" type="submit">Reprogramar</button></p>
+            </fieldset>
+          </form>
+
+          <?php // ---------- Cancelar: usa el mismo procesar_cancelar.php que el listado ---------- ?>
+          <form class="eq05-form" id="eq05-form-cancelar" action="procesar_cancelar.php" method="post"
+                onsubmit="return confirm('¿Cancelar la cita <?php echo limpiar($codigo); ?>?');">
+            <input type="hidden" name="token_csrf" value="<?php echo limpiar(generar_token_csrf()); ?>">
+            <input type="hidden" name="id_cita" value="<?php echo (int) $cita['id_cita']; ?>">
+            <?php // Le indica a procesar_cancelar.php que regrese a esta página y no al listado ?>
+            <input type="hidden" name="volver" value="detalle">
+            <fieldset class="eq05-conjunto-campos">
+              <legend>Cancelar cita</legend>
+              <div class="eq05-campo">
+                <label for="eq05-cancelar-motivo">Motivo de cancelación <span class="eq05-requerido">*</span></label>
+                <?php // Opción vacía primero: así nadie cancela con "Paciente" sin haberlo elegido ?>
+                <select id="eq05-cancelar-motivo" name="motivo" required>
+                  <option value="">Elija el motivo</option>
+                  <option value="paciente">Paciente</option>
+                  <option value="medico">Médico</option>
+                  <option value="clinica">Clínica</option>
+                </select>
+              </div>
+              <p><button class="eq05-boton eq05-boton--bloque" type="submit">Cancelar cita</button></p>
+            </fieldset>
+          </form>
           <?php endif; ?>
         </section>
         <section class="eq05-tarjeta" aria-labelledby="eq05-titulo-historial">

@@ -34,4 +34,9 @@ try {
     redirigir('error.php?codigo=500');
 }
 
+// Si el formulario vino del detalle, se regresa a esa cita con un mensaje; si no, al listado
+if (($_POST['volver'] ?? '') === 'detalle') {
+    $_SESSION['mensaje_exito'] = 'La cita CIT-' . str_pad($id_cita, 4, '0', STR_PAD_LEFT) . ' se canceló.';
+    redirigir('principal_detalle.php?id=' . $id_cita);
+}
 redirigir('principal_listado.php');
