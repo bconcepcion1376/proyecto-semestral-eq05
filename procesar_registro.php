@@ -21,7 +21,7 @@ $nombre       = trim($_POST['nombre'] ?? '');
 $apellido     = trim($_POST['apellido'] ?? '');
 $tipo_doc     = trim($_POST['tipo_documento'] ?? '');
 $documento    = trim($_POST['documento'] ?? '');
-$expediente   = trim($_POST['numero_expediente'] ?? '');
+// El número de expediente no se pide: lo asigna el sistema al guardar (ver más abajo)
 $nacimiento   = trim($_POST['fecha_nacimiento'] ?? '');
 $sexo         = trim($_POST['sexo'] ?? '');
 $correo       = trim($_POST['correo'] ?? '');
@@ -52,13 +52,6 @@ $validador->regla('documento', $documento === '' || preg_match('/^[A-Z0-9]{1,3}-
                   'El documento debe tener el formato 8-123-4567.');
 $validador->regla('documento', !in_array($documento, $documentos_registrados, true),
                   'Ya existe un paciente con ese documento.');
-
-// Expediente (campo asignado): 6 dígitos y que no esté registrado
-$validador->requerido('numero_expediente', $expediente, 'Número de expediente');
-$validador->regla('numero_expediente', $expediente === '' || preg_match('/^\d{6}$/', $expediente) === 1,
-                  'El número de expediente debe tener exactamente 6 dígitos.');
-$validador->regla('numero_expediente', !isset($pacientes[$expediente]),
-                  'Ya existe un paciente con ese número de expediente.');
 
 // Nacimiento: fecha real, desde 1900 hasta hoy
 $validador->requerido('fecha_nacimiento', $nacimiento, 'Fecha de nacimiento');
@@ -103,7 +96,7 @@ if ($validador->hayErrores()) {
     // Se conserva todo lo escrito MENOS las contraseñas
     $_SESSION['datos_registro'] = [
         'nombre' => $nombre, 'apellido' => $apellido, 'tipo_documento' => $tipo_doc,
-        'documento' => $documento, 'numero_expediente' => $expediente,
+        'documento' => $documento,
         'fecha_nacimiento' => $nacimiento, 'sexo' => $sexo, 'correo' => $correo,
         'telefono' => $telefono, 'telefono_emergencia' => $emergencia, 'terminos' => $terminos,
     ];
@@ -120,6 +113,16 @@ try {
             VALUES (?, ?, (SELECT id_rol FROM rol WHERE descripcion = 'paciente'), ?, ?)";
     $pdo->prepare($sql)->execute([$correo, $clave_hash, $nombre, $apellido]);
     $id_usuario_nuevo = (int) $pdo->lastInsertId();
+
+    // Expediente (campo asignado): el siguiente número después del mayor que exista, con 6 dígitos.
+    // No puede ser AUTO_INCREMENT: la tabla ya tiene uno (id_paciente) y la columna es texto ('000123').
+    //   CAST(... AS UNSIGNED)  convierte el texto a número para encontrar el mayor
+    //   COALESCE(..., 0)       si todavía no hay pacientes, empieza desde 0
+    //   LPAD(..., 6, '0')      lo devuelve como texto de 6 dígitos, con ceros a la izquierda
+    // Si dos personas se registran al mismo tiempo y sale el mismo número, el UNIQUE de la base
+    // rechaza el segundo INSERT y la transacción se deshace: nunca quedan dos pacientes con el mismo expediente.
+    $sql = "SELECT LPAD(COALESCE(MAX(CAST(numero_expediente AS UNSIGNED)), 0) + 1, 6, '0') FROM paciente";
+    $expediente = $pdo->query($sql)->fetchColumn();
 
     $sql = 'INSERT INTO paciente (id_usuario, numero_expediente, nombre, apellido, tipo_documento, documento,
                                   fecha_nacimiento, sexo, telefono, telefono_emergencia)
@@ -153,9 +156,10 @@ require_once 'includes/encabezado.php';
       <p>Bienvenido, <strong><?php echo limpiar($usuario->getNombre()); ?></strong>. Su cuenta de paciente quedó registrada de forma segura.</p>
       <dl class="eq05-datos">
         <dt>Usuario (correo)</dt><dd><?php echo limpiar($usuario->getCorreo()); ?></dd>
-        <dt>Expediente</dt><dd><?php echo limpiar($expediente); ?></dd>
+        <dt>N.º de expediente</dt><dd><strong><?php echo limpiar($expediente); ?></strong></dd>
         <dt>Rol</dt><dd>Paciente</dd>
       </dl>
+      <p class="eq05-texto-secundario"><small>La clínica le asignó este número de expediente. Anótelo: se lo pedirán al reservar o al llegar a su cita.</small></p>
       <p class="eq05-texto-secundario"><small>La contraseña se guardó cifrada con <code>password_hash</code> y no se muestra.</small></p>
       <div class="eq05-acciones">
         <a class="eq05-boton eq05-boton--primario" href="login.php">Iniciar sesión</a>

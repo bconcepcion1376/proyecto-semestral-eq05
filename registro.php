@@ -60,23 +60,7 @@ require_once __DIR__ . '/includes/encabezado.php';
                   <input type="text" id="eq05-reg-documento" name="documento" value="<?php echo limpiar($reg['documento'] ?? ''); ?>" placeholder="8-123-4567" pattern="[A-Z0-9]{1,3}-[0-9]{1,4}-[0-9]{1,6}" title="Formato de cédula panameña, por ejemplo 8-123-4567 o PE-12-345" maxlength="15" aria-describedby="eq05-reg-documento-ayuda" required>
                   <span class="eq05-ayuda" id="eq05-reg-documento-ayuda">Ejemplo: 8-123-4567. Debe ser único por paciente.</span>
                 </div>
-                <div class="eq05-campo">
-                  <label for="eq05-reg-expediente">Número de expediente <span class="eq05-requerido">*</span></label>
-                  <input 
-                    type="text" 
-                    id="eq05-reg-expediente" 
-                    name="numero_expediente" 
-                    value="<?php echo limpiar($reg['numero_expediente'] ?? ''); ?>"
-                    pattern="\d{6}" 
-                    minlength="6" 
-                    maxlength="6" 
-                    placeholder="Ej: 123456" 
-                    title="Debe contener exactamente 6 dígitos numéricos"
-                    aria-describedby="eq05-reg-exp-ayuda" 
-                    required
-                  >
-                  <span class="eq05-ayuda" id="eq05-reg-exp-ayuda">Dato único de 6 dígitos asignado por la clínica.</span>
-                </div>
+                <?php // El número de expediente no se pide aquí: el sistema lo asigna al crear la cuenta (procesar_registro.php) ?>
                 <div class="eq05-campo">
                   <label for="eq05-reg-nacimiento">Fecha de nacimiento <span class="eq05-requerido">*</span></label>
                   <input type="date" id="eq05-reg-nacimiento" name="fecha_nacimiento" value="<?php echo limpiar($reg['fecha_nacimiento'] ?? ''); ?>" min="1900-01-01" max="<?php echo date('Y-m-d'); ?>" autocomplete="bday" required>
